@@ -1,0 +1,1304 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Bài 18: Điện Trường Đều — Bộ 3 Trò Chơi Tương Tác</title>
+  <script src="https://cdn.tailwindcss.com/3.4.17"></script>
+  <script src="https://cdn.jsdelivr.net/npm/canvas-confetti@1.9.3/dist/confetti.browser.min.js"></script>
+  <style>
+    @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700;800;900&display=swap');
+    body {
+      font-family: 'Inter', system-ui, -apple-system, sans-serif;
+      background-color: #f0f9ff;
+      background-image: radial-gradient(#bae6fd 1.2px, transparent 1.2px);
+      background-size: 20px 20px;
+      color: #0f172a;
+      user-select: none;
+    }
+
+    /* Exact baseline-aligned vector notation */
+    .vec {
+      position: relative;
+      display: inline-block;
+      font-weight: 800;
+      font-style: italic;
+      padding: 0 1px;
+      line-height: 1;
+    }
+    .vec-a {
+      position: absolute;
+      top: -0.62em;
+      left: 50%;
+      transform: translateX(-50%);
+      font-size: 0.68em;
+      font-style: normal;
+      font-weight: 800;
+      line-height: 1;
+      pointer-events: none;
+    }
+    .frac {
+      display: inline-flex;
+      flex-direction: column;
+      align-items: center;
+      vertical-align: middle;
+      font-size: 0.84em;
+      line-height: 1.05;
+      margin: 0 2px;
+    }
+    .frac .num { border-bottom: 1.5px solid currentColor; padding: 0 3px 1px; }
+    .frac .den { padding: 1px 3px 0; }
+
+    /* Comic card aesthetic */
+    .comic-card {
+      border: 2.5px solid #0f172a;
+      box-shadow: 4px 4px 0 #0f172a;
+      transition: transform 0.16s ease, box-shadow 0.16s ease, background-color 0.2s ease;
+    }
+    .comic-btn {
+      border: 2px solid #0f172a;
+      box-shadow: 3px 3px 0 #0f172a;
+      transition: transform 0.12s ease, box-shadow 0.12s ease;
+    }
+    .comic-btn:hover { transform: translate(-1px, -1px); box-shadow: 4px 4px 0 #0f172a; }
+    .comic-btn:active { transform: translate(2px, 2px); box-shadow: 1px 1px 0 #0f172a; }
+
+    /* Drag & Drop visual states */
+    .drop-over {
+      background-color: #fef08a !important;
+      border-color: #2563eb !important;
+      transform: scale(1.025);
+      box-shadow: 0 0 0 4px rgba(37, 99, 235, 0.28), 4px 4px 0 #0f172a !important;
+    }
+    .chip-selected {
+      outline: 3px solid #2563eb;
+      outline-offset: 2px;
+      transform: translateY(-3px) scale(1.04);
+      box-shadow: 0 6px 14px rgba(37, 99, 235, 0.35), 3px 3px 0 #0f172a !important;
+    }
+
+    /* Animations */
+    @keyframes shakeWrong {
+      0%, 100% { transform: translateX(0); }
+      20% { transform: translateX(-7px) rotate(-1.5deg); }
+      40% { transform: translateX(7px) rotate(1.5deg); }
+      60% { transform: translateX(-5px) rotate(-1deg); }
+      80% { transform: translateX(5px) rotate(1deg); }
+    }
+    .anim-shake { animation: shakeWrong 0.38s ease; border-color: #dc2626 !important; background-color: #fee2e2 !important; }
+
+    @keyframes popSuccess {
+      0% { transform: scale(0.92); }
+      45% { transform: scale(1.06); }
+      100% { transform: scale(1); }
+    }
+    .anim-pop { animation: popSuccess 0.36s cubic-bezier(0.34, 1.56, 0.64, 1); }
+
+    @keyframes floatHero {
+      0%, 100% { transform: translateY(0px); }
+      50% { transform: translateY(-4px); }
+    }
+    .hero-bob { animation: floatHero 1.5s ease-in-out infinite; }
+
+    @keyframes pulseGlow {
+      0%, 100% { box-shadow: 0 0 0 0 rgba(14, 165, 233, 0.55); }
+      50% { box-shadow: 0 0 0 8px rgba(14, 165, 233, 0); }
+    }
+    .reachable-cell {
+      animation: pulseGlow 1.6s infinite;
+      cursor: pointer;
+    }
+
+    /* Maze red walls */
+    .wall-t { border-top: 4.5px solid #dc2626 !important; }
+    .wall-b { border-bottom: 4.5px solid #dc2626 !important; }
+    .wall-l { border-left: 4.5px solid #dc2626 !important; }
+    .wall-r { border-right: 4.5px solid #dc2626 !important; }
+
+    /* Sparkle floating feedback */
+    @keyframes floatUpFade {
+      0% { opacity: 1; transform: translate(-50%, 0) scale(0.8); }
+      100% { opacity: 0; transform: translate(-50%, -44px) scale(1.3); }
+    }
+    .float-badge {
+      position: fixed;
+      z-index: 60;
+      pointer-events: none;
+      font-weight: 900;
+      animation: floatUpFade 0.9s ease-out forwards;
+    }
+  </style>
+</head>
+<body class="min-h-screen flex flex-col">
+
+  <!-- TOP NAVIGATION BAR -->
+  <header class="sticky top-0 z-40 bg-white/95 backdrop-blur border-b-2 border-slate-900 shadow-sm">
+    <div class="max-w-7xl mx-auto px-3 sm:px-5 py-2.5 flex flex-wrap items-center justify-between gap-2.5">
+      <!-- Brand -->
+      <div class="flex items-center gap-2.5">
+        <div class="w-10 h-10 rounded-xl bg-gradient-to-br from-blue-700 to-cyan-500 border-2 border-slate-900 shadow-[2px_2px_0_#0f172a] flex items-center justify-center shrink-0">
+          <svg viewBox="0 0 32 32" class="w-6 h-6">
+            <path d="M18 3L7 18h8l-1 11 11-15h-8l1-11z" fill="#fef08a" stroke="#0f172a" stroke-width="1.8" stroke-linejoin="round"/>
+          </svg>
+        </div>
+        <div>
+          <div class="text-[11px] font-extrabold uppercase tracking-wider text-sky-700">Vật lí 11 KNTT &bull; Học lí cùng cô Tú @letu011916</div>
+          <h1 class="text-base sm:text-lg font-black text-slate-900 leading-tight">BÀI 18: ĐIỆN TRƯỜNG ĐỀU &mdash; TRÒ CHƠI XÂY DỰNG KIẾN THỨC</h1>
+        </div>
+      </div>
+
+      <!-- Classroom Utility Controls -->
+      <div class="flex items-center gap-2 flex-wrap">
+        <!-- Timer -->
+        <div class="flex items-center gap-1.5 bg-slate-100 border-2 border-slate-900 rounded-lg px-2.5 py-1 text-xs font-extrabold">
+          <span id="timer-display" class="font-mono text-sm text-blue-800">00:00</span>
+          <button id="btn-timer-toggle" type="button" class="px-1.5 py-0.5 rounded bg-blue-600 text-white hover:bg-blue-700" title="Bắt đầu / Tạm dừng đồng hồ">▶</button>
+          <button id="btn-timer-reset" type="button" class="px-1.5 py-0.5 rounded bg-slate-300 text-slate-800 hover:bg-slate-400" title="Đặt lại đồng hồ">↺</button>
+        </div>
+        <!-- Sound Toggle -->
+        <button id="btn-sound" type="button" class="comic-btn bg-amber-300 text-slate-900 text-xs font-extrabold px-3 py-1.5 rounded-lg flex items-center gap-1">
+          <span id="sound-icon">🔊</span> <span id="sound-text">Âm thanh</span>
+        </button>
+        <!-- Teacher Key -->
+        <button id="btn-teacher-key" type="button" class="comic-btn bg-emerald-400 text-slate-900 text-xs font-extrabold px-3 py-1.5 rounded-lg">
+          📋 Đáp án GV
+        </button>
+        <!-- Reset Active Game -->
+        <button id="btn-reset-tab" type="button" class="comic-btn bg-rose-400 text-white text-xs font-extrabold px-3 py-1.5 rounded-lg">
+          🔄 Chơi lại
+        </button>
+      </div>
+    </div>
+
+    <!-- 3 GAME TABS -->
+    <div class="max-w-7xl mx-auto px-3 sm:px-5 pb-2.5 flex gap-2 overflow-x-auto">
+      <button id="tab-btn-bingo" type="button" data-tab="bingo" class="tab-btn comic-btn flex-1 min-w-[180px] px-3 py-2 rounded-xl font-black text-xs sm:text-sm flex items-center justify-between bg-amber-300 text-slate-900">
+        <span>⚡ 1. BINGO! ĐIỆN TRƯỜNG ĐỀU</span>
+        <span id="badge-bingo" class="bg-slate-900 text-amber-300 px-2 py-0.5 rounded-full text-xs">0/9</span>
+      </button>
+      <button id="tab-btn-match" type="button" data-tab="match" class="tab-btn comic-btn flex-1 min-w-[180px] px-3 py-2 rounded-xl font-black text-xs sm:text-sm flex items-center justify-between bg-white text-slate-700 hover:bg-sky-50">
+        <span>🃏 2. GHÉP CẶP SONG SINH</span>
+        <span id="badge-match" class="bg-slate-200 text-slate-800 px-2 py-0.5 rounded-full text-xs">0/6</span>
+      </button>
+      <button id="tab-btn-maze" type="button" data-tab="maze" class="tab-btn comic-btn flex-1 min-w-[180px] px-3 py-2 rounded-xl font-black text-xs sm:text-sm flex items-center justify-between bg-white text-slate-700 hover:bg-emerald-50">
+        <span>🧭 3. MÊ CUNG ION ÂM OH⁻</span>
+        <span id="badge-maze" class="bg-slate-200 text-slate-800 px-2 py-0.5 rounded-full text-xs">0/8</span>
+      </button>
+    </div>
+  </header>
+
+  <!-- TOAST NOTIFICATION -->
+  <div id="toast-bar" class="fixed bottom-5 left-1/2 -translate-x-1/2 z-50 pointer-events-none opacity-0 transition-all duration-300 translate-y-4">
+    <div id="toast-inner" class="border-2 border-slate-900 shadow-[4px_4px_0_#0f172a] rounded-xl px-4 py-2.5 font-extrabold text-sm bg-slate-900 text-white max-w-md text-center"></div>
+  </div>
+
+  <!-- MAIN WORKSPACE -->
+  <main class="flex-1 max-w-7xl w-full mx-auto px-3 sm:px-5 py-4">
+
+    <!-- ========================================================= -->
+    <!-- TAB 1: BINGO! ĐIỆN TRƯỜNG ĐỀU                             -->
+    <!-- ========================================================= -->
+    <section id="panel-bingo" class="tab-panel space-y-4">
+      <!-- Top Mission & Bingo Status Bar -->
+      <div class="comic-card bg-gradient-to-r from-indigo-900 via-blue-800 to-sky-700 text-white rounded-2xl p-3.5 sm:p-4 flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <div class="inline-block bg-amber-300 text-slate-900 text-[11px] font-black px-2.5 py-0.5 rounded-full uppercase mb-1">Tiết 1 &bull; Mục I &ndash; II</div>
+          <h2 class="text-lg sm:text-xl font-black">BINGO! ĐIỆN TRƯỜNG ĐỀU &mdash; KÉO THẢ ĐÁP ÁN VÀO 9 Ô THỬ THÁCH</h2>
+          <p class="text-xs sm:text-sm text-sky-100 mt-0.5">Kéo thẻ từ <strong>Kho đáp án</strong> (hoặc bấm chọn thẻ rồi bấm vào ô). Cẩn thận <strong>3 bẫy nhiễu</strong>! Đạt 2 hàng BINGO để hô to &ldquo;BINGO!&rdquo;.</p>
+        </div>
+        <div class="flex items-center gap-2.5">
+          <div class="bg-white/15 border border-white/30 rounded-xl px-3.5 py-2 text-center">
+            <div class="text-[11px] font-bold text-amber-200 uppercase">Hàng BINGO</div>
+            <div id="bingo-lines-count" class="text-2xl font-black text-amber-300">0</div>
+          </div>
+          <div class="bg-white/15 border border-white/30 rounded-xl px-3.5 py-2 text-center">
+            <div class="text-[11px] font-bold text-sky-200 uppercase">Ô đúng</div>
+            <div id="bingo-solved-count" class="text-2xl font-black text-white">0/9</div>
+          </div>
+        </div>
+      </div>
+
+      <!-- 3x3 Bingo Grid -->
+      <div id="bingo-grid" class="grid grid-cols-1 sm:grid-cols-3 gap-3"></div>
+
+      <!-- Draggable Answer Bank -->
+      <div class="comic-card bg-sky-50 rounded-2xl p-3.5">
+        <div class="flex flex-wrap items-center justify-between gap-2 mb-2.5">
+          <span class="bg-blue-900 text-amber-300 text-xs font-black px-3 py-1 rounded-lg uppercase">
+            Kho đáp án xáo trộn (9 đáp án đúng + 3 bẫy nhiễu &mdash; Kéo thả hoặc chạm để chọn!)
+          </span>
+          <span id="bingo-selected-hint" class="text-xs font-bold text-slate-600">Mẹo: Kéo thẻ thả vào ô, hoặc bấm vào thẻ rồi bấm ô tương ứng.</span>
+        </div>
+        <div id="bingo-bank" class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-2.5"></div>
+      </div>
+    </section>
+
+    <!-- ========================================================= -->
+    <!-- TAB 2: THẺ GHÉP CẶP SONG SINH                             -->
+    <!-- ========================================================= -->
+    <section id="panel-match" class="tab-panel hidden space-y-4">
+      <!-- Top Mission & Secret Padlock -->
+      <div class="comic-card bg-gradient-to-r from-amber-400 via-orange-400 to-rose-400 text-slate-900 rounded-2xl p-3.5 sm:p-4 flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <div class="inline-block bg-slate-900 text-amber-300 text-[11px] font-black px-2.5 py-0.5 rounded-full uppercase mb-1">Tiết 2 &bull; Mục III &bull; Ném ngang vs. Điện trường đều (q &gt; 0)</div>
+          <h2 class="text-lg sm:text-xl font-black">THẺ GHÉP CẶP SONG SINH &mdash; MỞ KHÓA TỪ KHÓA BÍ MẬT</h2>
+          <p class="text-xs sm:text-sm font-semibold text-slate-900/90 mt-0.5">Kéo mỗi thẻ <strong>Điện trường đều</strong> bên phải ghép vào đúng thẻ song sinh <strong>A1&ndash;A6</strong>, và ném <strong>4 thẻ bẫy</strong> vào Hố đen!</p>
+        </div>
+        <!-- Secret 6-letter Padlock -->
+        <div class="bg-white/95 border-2 border-slate-900 rounded-xl px-3.5 py-2 shadow-[3px_3px_0_#0f172a]">
+          <div class="text-[10px] font-black uppercase text-slate-600 mb-1 text-center">TỪ KHÓA BÍ MẬT (A1 &rarr; A6)</div>
+          <div id="match-secret-slots" class="flex items-center gap-1.5"></div>
+        </div>
+      </div>
+
+      <!-- Two-Column Pairing Board -->
+      <div class="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
+        <!-- Left: 6 Fixed A1-A6 Targets -->
+        <div class="lg:col-span-7 space-y-2.5">
+          <div class="text-xs font-black uppercase tracking-wide text-blue-900 flex items-center gap-2">
+            <span class="w-2.5 h-2.5 rounded-full bg-blue-600 inline-block"></span>
+            6 Thẻ Ném Ngang (Kéo thẻ song sinh thả vào khung chấm bên phải mỗi thẻ)
+          </div>
+          <div id="match-targets" class="space-y-2.5"></div>
+        </div>
+
+        <!-- Right: 10 Draggable Cards + Trap Black Hole -->
+        <div class="lg:col-span-5 space-y-3">
+          <div class="text-xs font-black uppercase tracking-wide text-orange-800 flex items-center justify-between">
+            <span><span class="w-2.5 h-2.5 rounded-full bg-orange-500 inline-block mr-1.5"></span>Kho 10 thẻ Điện trường đều (6 đúng + 4 bẫy)</span>
+            <span id="match-traps-badge" class="bg-rose-100 text-rose-800 border border-rose-400 px-2 py-0.5 rounded-full text-[11px]">Bẫy đã loại: 0/4</span>
+          </div>
+
+          <!-- Trap Dropzone -->
+          <div id="trap-bin" class="comic-card bg-gradient-to-r from-slate-900 to-rose-950 text-white rounded-xl p-3 text-center transition-all cursor-pointer">
+            <div class="text-sm font-black text-rose-300">🕳️ HỐ ĐEN LOẠI THẺ BẪY (<span id="trap-bin-count">0</span>/4)</div>
+            <div class="text-[11px] text-slate-300 mt-0.5">Kéo thả (hoặc chạm chọn rồi bấm vào đây) 4 thẻ kiến thức SAI để tiêu diệt!</div>
+            <div id="trap-bin-list" class="flex flex-wrap justify-center gap-1.5 mt-2"></div>
+          </div>
+
+          <div id="match-deck" class="grid grid-cols-1 sm:grid-cols-2 gap-2.5"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ========================================================= -->
+    <!-- TAB 3: GIẢI MÃ MÊ CUNG × ĐIỆN TRƯỜNG ĐỀU                  -->
+    <!-- ========================================================= -->
+    <section id="panel-maze" class="tab-panel hidden space-y-4">
+      <!-- Top Mission Banner -->
+      <div class="comic-card bg-gradient-to-r from-emerald-700 via-teal-700 to-cyan-700 text-white rounded-2xl p-3.5 sm:p-4 flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <div class="inline-block bg-amber-300 text-slate-900 text-[11px] font-black px-2.5 py-0.5 rounded-full uppercase mb-1">Tiết 2 &bull; Ứng dụng (Tr. 74&ndash;75)</div>
+          <h2 class="text-lg sm:text-xl font-black">GIẢI MÃ MÊ CUNG &times; ĐIỆN TRƯỜNG ĐỀU</h2>
+          <p class="text-xs sm:text-sm text-emerald-50 mt-0.5">Dẫn <strong>Siêu anh hùng Ion âm OH⁻</strong> từ <strong>BẮT ĐẦU &rarr; ĐÍCH</strong> (bấm vào ô kề hoặc dùng phím mũi tên). Không xuyên tường đỏ, chỉ đi vào ô trống (&bull;) hoặc <strong>8 ô an toàn</strong>!</p>
+        </div>
+        <div class="bg-white/15 border border-white/30 rounded-xl px-3.5 py-2 text-center">
+          <div class="text-[11px] font-bold text-amber-200 uppercase">Chữ cái thu được</div>
+          <div id="maze-progress-text" class="text-2xl font-black text-amber-300">0 / 8</div>
+        </div>
+      </div>
+
+      <!-- Main Maze Layout -->
+      <div class="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
+        <!-- Left: 6x6 Interactive Maze + Controls -->
+        <div class="lg:col-span-7 space-y-3">
+          <div class="comic-card bg-white rounded-2xl p-3 sm:p-4">
+            <div class="flex items-center justify-between mb-2.5">
+              <span class="text-xs font-black uppercase text-teal-800">Bản đồ Mê cung 6&times;6 (Chạm ô phát sáng kề bên để di chuyển)</span>
+              <div class="flex items-center gap-1.5">
+                <button id="btn-maze-undo" type="button" class="text-xs font-extrabold px-2.5 py-1 rounded-lg bg-slate-200 hover:bg-slate-300 border border-slate-900">↩ Lùi 1 bước</button>
+              </div>
+            </div>
+
+            <!-- 6x6 Grid -->
+            <div id="maze-grid" class="grid grid-cols-6 border-4 border-slate-900 rounded-lg overflow-hidden bg-slate-50 aspect-square max-w-[500px] mx-auto"></div>
+
+            <!-- On-screen D-Pad + Legend -->
+            <div class="mt-3 flex flex-wrap items-center justify-between gap-3 pt-2.5 border-t border-slate-200">
+              <div class="flex items-center gap-1.5">
+                <button data-dir="up" type="button" class="dpad-btn comic-btn w-9 h-9 rounded-lg bg-sky-100 font-black text-base">▲</button>
+                <button data-dir="left" type="button" class="dpad-btn comic-btn w-9 h-9 rounded-lg bg-sky-100 font-black text-base">◀</button>
+                <button data-dir="down" type="button" class="dpad-btn comic-btn w-9 h-9 rounded-lg bg-sky-100 font-black text-base">▼</button>
+                <button data-dir="right" type="button" class="dpad-btn comic-btn w-9 h-9 rounded-lg bg-sky-100 font-black text-base">▶</button>
+                <span class="text-[11px] font-bold text-slate-500 ml-1">hoặc phím mũi tên / WASD</span>
+              </div>
+              <div class="flex items-center gap-3 text-[11px] font-bold text-slate-700">
+                <span class="flex items-center gap-1"><span class="w-3 h-3 rounded-full bg-cyan-500 inline-block border border-slate-900"></span> Siêu anh hùng OH⁻</span>
+                <span class="flex items-center gap-1"><span class="w-3 h-1 bg-red-600 inline-block"></span> Tường chắn</span>
+              </div>
+            </div>
+          </div>
+
+          <!-- Collected Letters + Secret Word Builder -->
+          <div class="comic-card bg-amber-100 rounded-2xl p-3.5 space-y-2.5">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <span class="text-xs font-black uppercase text-slate-900">1. Chữ cái thu được trên đường đi (bấm chữ để ghép từ khóa):</span>
+              <button id="btn-maze-auto-solve-word" type="button" class="text-[11px] font-extrabold px-2.5 py-1 rounded-lg bg-amber-300 hover:bg-amber-400 border border-slate-900 hidden">✨ Gợi ý sắp xếp</button>
+            </div>
+            <div id="maze-collected-row" class="flex flex-wrap gap-2 min-h-[38px]"></div>
+            <div class="pt-2 border-t border-amber-300 flex flex-wrap items-center justify-between gap-2">
+              <span class="text-xs font-black uppercase text-slate-900">2. Từ khóa bí mật (8 chữ cái):</span>
+              <div id="maze-word-slots" class="flex items-center gap-1.5"></div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Right: 8 Clues Checklist -->
+        <div class="lg:col-span-5 comic-card bg-white rounded-2xl p-3.5 space-y-2">
+          <div class="bg-slate-900 text-amber-300 text-xs font-black px-3 py-1.5 rounded-lg uppercase flex items-center justify-between">
+            <span>8 Gợi ý mở đường an toàn</span>
+            <span id="maze-clues-done">0/8 đã giải</span>
+          </div>
+          <div id="maze-clues-list" class="space-y-2"></div>
+        </div>
+      </div>
+    </section>
+
+  </main>
+
+  <!-- TEACHER ANSWER KEY MODAL -->
+  <div id="modal-teacher" class="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm hidden items-center justify-center p-4">
+    <div class="comic-card bg-white rounded-2xl max-w-2xl w-full max-h-[85vh] flex flex-col overflow-hidden">
+      <div class="bg-slate-900 text-white px-5 py-3.5 flex items-center justify-between">
+        <h3 class="font-black text-base text-amber-300">📋 ĐÁP ÁN NHANH DÀNH CHO GIÁO VIÊN (TRỌN BỘ 3 TRÒ)</h3>
+        <button id="btn-close-teacher" type="button" class="w-8 h-8 rounded-lg bg-rose-500 text-white font-black hover:bg-rose-600">✕</button>
+      </div>
+      <div class="p-5 overflow-y-auto space-y-4 text-sm">
+        <div class="bg-sky-50 border-2 border-sky-200 rounded-xl p-3.5">
+          <div class="font-black text-blue-900 mb-1.5">1. BINGO! Điện trường đều (Tiết 1)</div>
+          <div class="grid grid-cols-1 sm:grid-cols-3 gap-1.5 text-xs font-semibold">
+            <div><strong>Ô 1:</strong> H (Cùng độ lớn, phương, chiều)</div>
+            <div><strong>Ô 2:</strong> C (Song song, cách đều, + → −)</div>
+            <div><strong>Ô 3:</strong> E (Điện trường giữa 2 bản đều)</div>
+            <div><strong>Ô 4:</strong> K (E = U/d)</div>
+            <div><strong>Ô 5:</strong> D (5000 V/m)</div>
+            <div><strong>Ô 6:</strong> A (8·10⁻¹⁵ N)</div>
+            <div><strong>Ô 7:</strong> I (6·10⁶ V/m)</div>
+            <div><strong>Ô 8:</strong> F (9,6·10⁻¹³ N)</div>
+            <div><strong>Ô 9:</strong> M (Từ Catôt K sang Anôt A)</div>
+          </div>
+          <div class="text-xs text-rose-700 font-bold mt-2">3 mã bẫy: B (E = U·d), L (50 V/m), G (Từ Anôt sang Catôt).</div>
+        </div>
+
+        <div class="bg-amber-50 border-2 border-amber-200 rounded-xl p-3.5">
+          <div class="font-black text-amber-900 mb-1.5">2. Thẻ ghép cặp song sinh (Tiết 2 &bull; HĐ 1) &rarr; Từ khóa: <span class="bg-slate-900 text-amber-300 px-2 py-0.5 rounded">QUỸ ĐẠO (Q U Y D A O)</span></div>
+          <div class="text-xs font-semibold space-y-1">
+            <div><strong>A1 &harr; Q</strong> (Trường tác dụng) &bull; <strong>A2 &harr; U</strong> (Lực tác dụng) &bull; <strong>A3 &harr; Y</strong> (Gia tốc)</div>
+            <div><strong>A4 &harr; D</strong> (PT tọa độ) &bull; <strong>A5 &harr; A</strong> (PT quỹ đạo) &bull; <strong>A6 &harr; O</strong> (Vận tốc theo Ox)</div>
+          </div>
+          <div class="text-xs text-rose-700 font-bold mt-2">4 thẻ bẫy: X (E = U·d), K (Electron lệch về bản âm), M (vₓ tăng dần đều), S (Quỹ đạo luôn là đường tròn).</div>
+        </div>
+
+        <div class="bg-emerald-50 border-2 border-emerald-200 rounded-xl p-3.5">
+          <div class="font-black text-emerald-900 mb-1.5">3. Giải mã Mê cung (Tiết 2 &bull; HĐ 2) &rarr; Từ khóa: <span class="bg-slate-900 text-amber-300 px-2 py-0.5 rounded">ELECTRON</span></div>
+          <div class="text-xs font-semibold">
+            Thứ tự 8 ô an toàn từ BẮT ĐẦU &rarr; ĐÍCH: <strong>T</strong> (Súng điện tử) &rarr; <strong>E</strong> (Bản lái tia x, y) &rarr; <strong>N</strong> (Màn huỳnh quang) &rarr; <strong>L</strong> (Điện trường Trái Đất) &rarr; <strong>O</strong> (Bụi mịn +) &rarr; <strong>C</strong> (Ion âm OH⁻) &rarr; <strong>R</strong> (Quỹ đạo parabol) &rarr; <strong>E</strong> (Hướng lên trên).
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- VICTORY MODAL -->
+  <div id="modal-victory" class="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm hidden items-center justify-center p-4">
+    <div class="comic-card bg-gradient-to-b from-amber-200 to-white rounded-2xl max-w-md w-full p-6 text-center space-y-3">
+      <div class="text-5xl">🏆</div>
+      <h3 id="vic-title" class="text-2xl font-black text-slate-900">XUẤT SẮC!</h3>
+      <p id="vic-desc" class="text-sm font-bold text-slate-700"></p>
+      <div id="vic-word" class="text-2xl font-black tracking-widest bg-slate-900 text-amber-300 py-2 px-4 rounded-xl inline-block"></div>
+      <div class="pt-2 flex justify-center gap-2">
+        <button id="btn-vic-close" type="button" class="comic-btn bg-blue-600 text-white font-black text-sm px-5 py-2 rounded-xl">Tiếp tục khám phá</button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    // =========================================================================
+    // AUDIO SYNTHESIZER (Web Audio API — 100% Offline, zero external files)
+    // =========================================================================
+    const SoundFX = (() => {
+      let ctx = null;
+      let enabled = true;
+      function ensureCtx() {
+        if (!enabled) return null;
+        if (!ctx) {
+          const AC = window.AudioContext || window.webkitAudioContext;
+          if (AC) ctx = new AC();
+        }
+        if (ctx && ctx.state === 'suspended') ctx.resume();
+        return ctx;
+      }
+      function tone(freq, type, dur, vol = 0.14, delay = 0) {
+        const c = ensureCtx();
+        if (!c) return;
+        const osc = c.createOscillator();
+        const gain = c.createGain();
+        osc.type = type;
+        osc.frequency.setValueAtTime(freq, c.currentTime + delay);
+        gain.gain.setValueAtTime(vol, c.currentTime + delay);
+        gain.gain.exponentialRampToValueAtTime(0.001, c.currentTime + delay + dur);
+        osc.connect(gain);
+        gain.connect(c.destination);
+        osc.start(c.currentTime + delay);
+        osc.stop(c.currentTime + delay + dur);
+      }
+      return {
+        toggle() { enabled = !enabled; return enabled; },
+        isOn() { return enabled; },
+        click() { tone(540, 'triangle', 0.06, 0.09); },
+        correct() {
+          tone(523.25, 'sine', 0.14, 0.14, 0);
+          tone(659.25, 'sine', 0.14, 0.14, 0.08);
+          tone(783.99, 'triangle', 0.22, 0.16, 0.16);
+        },
+        wrong() {
+          tone(210, 'sawtooth', 0.14, 0.11, 0);
+          tone(165, 'sawtooth', 0.2, 0.11, 0.1);
+        },
+        step() { tone(420, 'sine', 0.05, 0.07); },
+        fanfare() {
+          [523.25, 659.25, 783.99, 1046.5].forEach((f, i) => tone(f, 'triangle', 0.26, 0.16, i * 0.1));
+        }
+      };
+    })();
+
+    // Helpers
+    const vec = (s) => `<span class="vec">${s}<span class="vec-a">&rarr;</span></span>`;
+    let toastTimer = null;
+    function showToast(msg, variant = 'dark') {
+      const bar = document.getElementById('toast-bar');
+      const inner = document.getElementById('toast-inner');
+      inner.innerHTML = msg;
+      inner.className = 'border-2 border-slate-900 shadow-[4px_4px_0_#0f172a] rounded-xl px-4 py-2.5 font-extrabold text-sm max-w-md text-center ' +
+        (variant === 'success' ? 'bg-emerald-500 text-white' : variant === 'error' ? 'bg-rose-500 text-white' : 'bg-slate-900 text-amber-300');
+      bar.classList.remove('opacity-0', 'translate-y-4');
+      if (toastTimer) clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => {
+        bar.classList.add('opacity-0', 'translate-y-4');
+      }, 2600);
+    }
+
+    function spawnFloatText(text, x, y, color = '#059669') {
+      const el = document.createElement('div');
+      el.className = 'float-badge text-lg';
+      el.style.left = x + 'px';
+      el.style.top = y + 'px';
+      el.style.color = color;
+      el.textContent = text;
+      document.body.appendChild(el);
+      setTimeout(() => el.remove(), 920);
+    }
+
+    function fireConfetti(big = false) {
+      if (typeof confetti !== 'function') return;
+      confetti({
+        particleCount: big ? 110 : 45,
+        spread: big ? 85 : 55,
+        origin: { y: 0.65 }
+      });
+    }
+
+    function showVictory(title, desc, word) {
+      document.getElementById('vic-title').textContent = title;
+      document.getElementById('vic-desc').textContent = desc;
+      const wEl = document.getElementById('vic-word');
+      if (word) { wEl.textContent = word; wEl.classList.remove('hidden'); }
+      else { wEl.classList.add('hidden'); }
+      const m = document.getElementById('modal-victory');
+      m.classList.remove('hidden');
+      m.classList.add('flex');
+      SoundFX.fanfare();
+      fireConfetti(true);
+    }
+
+    // =========================================================================
+    // TIMER & GLOBAL CONTROLS
+    // =========================================================================
+    let activeTab = 'bingo';
+    let timerSec = 0;
+    let timerInterval = null;
+    function updateTimerUI() {
+      const mm = String(Math.floor(timerSec / 60)).padStart(2, '0');
+      const ss = String(timerSec % 60).padStart(2, '0');
+      document.getElementById('timer-display').textContent = `${mm}:${ss}`;
+    }
+    document.getElementById('btn-timer-toggle').addEventListener('click', () => {
+      SoundFX.click();
+      if (timerInterval) {
+        clearInterval(timerInterval);
+        timerInterval = null;
+        document.getElementById('btn-timer-toggle').textContent = '▶';
+      } else {
+        timerInterval = setInterval(() => { timerSec++; updateTimerUI(); }, 1000);
+        document.getElementById('btn-timer-toggle').textContent = '⏸';
+      }
+    });
+    document.getElementById('btn-timer-reset').addEventListener('click', () => {
+      SoundFX.click();
+      if (timerInterval) { clearInterval(timerInterval); timerInterval = null; }
+      timerSec = 0;
+      updateTimerUI();
+      document.getElementById('btn-timer-toggle').textContent = '▶';
+    });
+    document.getElementById('btn-sound').addEventListener('click', () => {
+      const on = SoundFX.toggle();
+      document.getElementById('sound-icon').textContent = on ? '🔊' : '🔇';
+      document.getElementById('sound-text').textContent = on ? 'Âm thanh' : 'Đã tắt';
+    });
+    document.getElementById('btn-teacher-key').addEventListener('click', () => {
+      SoundFX.click();
+      const m = document.getElementById('modal-teacher');
+      m.classList.remove('hidden'); m.classList.add('flex');
+    });
+    document.getElementById('btn-close-teacher').addEventListener('click', () => {
+      const m = document.getElementById('modal-teacher');
+      m.classList.add('hidden'); m.classList.remove('flex');
+    });
+    document.getElementById('btn-vic-close').addEventListener('click', () => {
+      const m = document.getElementById('modal-victory');
+      m.classList.add('hidden'); m.classList.remove('flex');
+    });
+
+    // Tab switching
+    function switchTab(tab) {
+      activeTab = tab;
+      SoundFX.click();
+      document.querySelectorAll('.tab-panel').forEach(p => p.classList.add('hidden'));
+      document.getElementById('panel-' + tab).classList.remove('hidden');
+      document.querySelectorAll('.tab-btn').forEach(b => {
+        const isMe = b.dataset.tab === tab;
+        b.classList.toggle('bg-amber-300', isMe);
+        b.classList.toggle('text-slate-900', isMe);
+        b.classList.toggle('bg-white', !isMe);
+        b.classList.toggle('text-slate-700', !isMe);
+      });
+    }
+    document.querySelectorAll('.tab-btn').forEach(btn => {
+      btn.addEventListener('click', () => switchTab(btn.dataset.tab));
+    });
+    document.getElementById('btn-reset-tab').addEventListener('click', () => {
+      SoundFX.click();
+      if (activeTab === 'bingo') initBingo();
+      else if (activeTab === 'match') initMatch();
+      else initMaze();
+      showToast('Đã đặt lại trò chơi! Sẵn sàng chinh phục mới!', 'dark');
+    });
+
+    // =========================================================================
+    // GAME 1: BINGO! ĐIỆN TRƯỜNG ĐỀU
+    // =========================================================================
+    const BINGO_CELLS = [
+      { id: 1, title: 'Khái niệm (Mục I)', q: `Trong điện trường đều, vectơ cường độ điện trường ${vec('E')} tại mọi điểm có đặc điểm gì?`, ans: 'H', star: false },
+      { id: 2, title: 'Đường sức điện', q: 'Các đường sức điện giữa hai bản phẳng song song nhiễm điện trái dấu có hình dạng và chiều ra sao?', ans: 'C', star: false },
+      { id: 3, title: 'Thí nghiệm H. 18.1', q: 'Quả cầu q &lt; 0 treo bằng dây giữa hai bản phẳng luôn lệch góc không đổi chứng tỏ điều gì?', ans: 'E', star: false },
+      { id: 4, title: 'Công thức (18.1)', q: 'Hệ thức tính cường độ điện trường đều giữa hai bản phẳng cách nhau d, hiệu điện thế U?', ans: 'K', star: false },
+      { id: 5, title: '★ BỤI MỊN PM 2.5', q: 'Hai bản phẳng cách nhau d = 20 cm, đặt hiệu điện thế U = 1000 V. Tính cường độ điện trường E?', ans: 'D', star: true },
+      { id: 6, title: 'Lực điện PM 2.5', q: 'Với E = 5000 V/m, hạt bụi PM 2.5 có điện tích q = 16&middot;10<sup>&minus;19</sup> C chịu lực điện độ lớn là?', ans: 'A', star: false },
+      { id: 7, title: 'Ống tia X (H. 18.2)', q: 'Hai cực ống phóng tia X cách nhau d = 2 cm, hiệu điện thế U = 120 kV. Tính cường độ điện trường E?', ans: 'I', star: false },
+      { id: 8, title: 'Lực lên electron', q: 'Electron (|q| = 1,6&middot;10<sup>&minus;19</sup> C) trong ống tia X ở ô 7 chịu lực điện có độ lớn bằng bao nhiêu?', ans: 'F', star: false },
+      { id: 9, title: 'Chiều lực (Tia X)', q: 'Trong ống phóng tia X, lực điện tác dụng lên electron (q &lt; 0) có chiều hướng từ cực nào sang cực nào?', ans: 'M', star: false },
+    ];
+    const BINGO_CHIPS = [
+      { code: 'A', label: '8&middot;10<sup>&minus;15</sup> N' },
+      { code: 'B', label: 'E = U &middot; d', trap: 'Bẫy công thức! Đúng phải là E = U / d (chia cho d, không phải nhân!).' },
+      { code: 'C', label: 'Song song, cách đều, (+) &rarr; (&minus;)' },
+      { code: 'D', label: '5000 V/m' },
+      { code: 'E', label: 'Điện trường giữa 2 bản đều' },
+      { code: 'F', label: '9,6&middot;10<sup>&minus;13</sup> N' },
+      { code: 'G', label: 'Từ Anôt A (+) sang Catôt K (&minus;)', trap: 'Cẩn thận! Electron mang điện âm (q < 0) nên lực điện ngược chiều E!' },
+      { code: 'H', label: 'Cùng độ lớn, phương, chiều' },
+      { code: 'I', label: '6&middot;10<sup>6</sup> V/m' },
+      { code: 'K', label: 'E = <span class="frac"><span class="num">U</span><span class="den">d</span></span>' },
+      { code: 'L', label: '50 V/m', trap: 'Bẫy đơn vị! Nhớ đổi d = 20 cm = 0,2 m trước khi tính nhé!' },
+      { code: 'M', label: 'Từ Catôt K (&minus;) sang Anôt A (+)' },
+    ];
+    const BINGO_LINES = [
+      [1,2,3], [4,5,6], [7,8,9],
+      [1,4,7], [2,5,8], [3,6,9],
+      [1,5,9], [3,5,7]
+    ];
+
+    let bingoSolved = {}; // cellId -> chipCode
+    let bingoSelectedChip = null;
+    let bingoCompletedLines = 0;
+
+    function initBingo() {
+      bingoSolved = {};
+      bingoSelectedChip = null;
+      bingoCompletedLines = 0;
+      renderBingo();
+    }
+
+    function attemptBingoDrop(cellId, chipCode, eventEl) {
+      if (bingoSolved[cellId]) return;
+      const cell = BINGO_CELLS.find(c => c.id === cellId);
+      const chip = BINGO_CHIPS.find(c => c.code === chipCode);
+      if (!cell || !chip) return;
+
+      const rect = eventEl.getBoundingClientRect();
+      const cx = rect.left + rect.width / 2;
+      const cy = rect.top + 20;
+
+      if (cell.ans === chipCode) {
+        bingoSolved[cellId] = chipCode;
+        bingoSelectedChip = null;
+        SoundFX.correct();
+        spawnFloatText('⚡ CHÍNH XÁC!', cx, cy, '#059669');
+        const prevLines = bingoCompletedLines;
+        const linesNow = BINGO_LINES.filter(line => line.every(id => bingoSolved[id])).length;
+        bingoCompletedLines = linesNow;
+        renderBingo(cellId);
+
+        const total = Object.keys(bingoSolved).length;
+        if (total === 9) {
+          showVictory('FULL BINGO 9/9!', 'Chúc mừng bạn đã giải đúng toàn bộ 9 ô thử thách Điện trường đều và tránh sạch 3 bẫy nhiễu!', 'BINGO HOÀN HẢO ⚡');
+        } else if (linesNow > prevLines) {
+          SoundFX.fanfare();
+          fireConfetti(false);
+          showToast(`🎉 BINGO! Bạn vừa hoàn thành hàng BINGO thứ ${linesNow}!`, 'success');
+        }
+      } else {
+        SoundFX.wrong();
+        eventEl.classList.add('anim-shake');
+        setTimeout(() => eventEl.classList.remove('anim-shake'), 420);
+        if (chip.trap) {
+          showToast(`⚠️ Ôi, thẻ [${chip.code}] là BẪY NHIỄU! ${chip.trap}`, 'error');
+        } else {
+          showToast(`❌ Chưa khớp với Ô ${cellId}! Thử đọc kĩ lại đề hoặc chọn thẻ khác nhé.`, 'error');
+        }
+      }
+    }
+
+    function renderBingo(justSolvedId = null) {
+      const grid = document.getElementById('bingo-grid');
+      const bank = document.getElementById('bingo-bank');
+      const winningIds = new Set();
+      BINGO_LINES.forEach(line => {
+        if (line.every(id => bingoSolved[id])) line.forEach(id => winningIds.add(id));
+      });
+
+      grid.innerHTML = BINGO_CELLS.map(cell => {
+        const solvedCode = bingoSolved[cell.id];
+        const solvedChip = solvedCode ? BINGO_CHIPS.find(c => c.code === solvedCode) : null;
+        const isWin = winningIds.has(cell.id);
+        const bgClass = solvedCode
+          ? (isWin ? 'bg-gradient-to-br from-emerald-100 to-amber-100 border-emerald-700' : 'bg-emerald-50 border-emerald-600')
+          : (cell.star ? 'bg-amber-50' : 'bg-white');
+        return `
+          <div data-cell="${cell.id}" class="bingo-cell comic-card rounded-2xl p-3 flex flex-col justify-between min-h-[146px] cursor-pointer ${bgClass} ${justSolvedId === cell.id ? 'anim-pop' : ''}">
+            <div>
+              <div class="flex items-center justify-between gap-2 mb-1.5">
+                <div class="flex items-center gap-1.5">
+                  <span class="w-6 h-6 rounded-md ${cell.star ? 'bg-amber-500' : 'bg-indigo-700'} text-white font-black text-xs flex items-center justify-center">${cell.id}</span>
+                  <span class="font-black text-xs ${cell.star ? 'text-amber-800' : 'text-indigo-900'}">${cell.title}</span>
+                </div>
+                <span class="w-6 h-6 rounded-full border-2 border-slate-900 flex items-center justify-center text-xs font-black ${solvedCode ? 'bg-emerald-500 text-white' : 'bg-white text-slate-300'}">${solvedCode ? '✓' : ''}</span>
+              </div>
+              <p class="text-xs sm:text-[13px] leading-snug font-medium text-slate-800">${cell.q}</p>
+            </div>
+            <div class="mt-2.5 pt-2 border-t border-dashed border-slate-300">
+              ${solvedChip
+                ? `<div class="flex items-center gap-2 bg-emerald-600 text-white rounded-lg px-2.5 py-1.5 font-extrabold text-xs">
+                     <span class="bg-amber-300 text-slate-900 px-1.5 py-0.5 rounded font-black">${solvedChip.code}</span>
+                     <span>${solvedChip.label}</span>
+                   </div>`
+                : `<div class="text-[11px] font-bold text-slate-400 bg-slate-100/80 border border-dashed border-slate-400 rounded-lg px-2.5 py-1.5 text-center">Thả thẻ đáp án vào đây</div>`
+              }
+            </div>
+          </div>
+        `;
+      }).join('');
+
+      const usedCodes = new Set(Object.values(bingoSolved));
+      bank.innerHTML = BINGO_CHIPS.map(ch => {
+        const used = usedCodes.has(ch.code);
+        const sel = bingoSelectedChip === ch.code;
+        return `
+          <div draggable="${!used}" data-chip="${ch.code}" class="bingo-chip comic-btn rounded-xl px-2.5 py-2 flex items-center gap-2 text-xs font-extrabold ${used ? 'opacity-35 bg-slate-200 pointer-events-none line-through' : 'bg-white hover:bg-amber-50 cursor-grab active:cursor-grabbing'} ${sel ? 'chip-selected bg-amber-100' : ''}">
+            <span class="w-6 h-6 rounded-md bg-amber-300 border border-slate-900 text-slate-900 font-black flex items-center justify-center shrink-0">${ch.code}</span>
+            <span class="leading-tight text-slate-900">${ch.label}</span>
+          </div>
+        `;
+      }).join('');
+
+      // Counts
+      const solvedCount = Object.keys(bingoSolved).length;
+      document.getElementById('bingo-solved-count').textContent = `${solvedCount}/9`;
+      document.getElementById('bingo-lines-count').textContent = String(bingoCompletedLines);
+      document.getElementById('badge-bingo').textContent = `${solvedCount}/9`;
+
+      // Bind listeners
+      grid.querySelectorAll('.bingo-cell').forEach(el => {
+        const cid = Number(el.dataset.cell);
+        el.addEventListener('dragover', e => { if (!bingoSolved[cid]) { e.preventDefault(); el.classList.add('drop-over'); } });
+        el.addEventListener('dragleave', () => el.classList.remove('drop-over'));
+        el.addEventListener('drop', e => {
+          e.preventDefault();
+          el.classList.remove('drop-over');
+          const code = e.dataTransfer.getData('text/plain');
+          if (code) attemptBingoDrop(cid, code, el);
+        });
+        el.addEventListener('click', () => {
+          if (bingoSelectedChip && !bingoSolved[cid]) {
+            attemptBingoDrop(cid, bingoSelectedChip, el);
+          }
+        });
+      });
+
+      bank.querySelectorAll('.bingo-chip').forEach(el => {
+        const code = el.dataset.chip;
+        el.addEventListener('dragstart', e => {
+          e.dataTransfer.setData('text/plain', code);
+          bingoSelectedChip = code;
+        });
+        el.addEventListener('click', () => {
+          SoundFX.click();
+          bingoSelectedChip = (bingoSelectedChip === code) ? null : code;
+          renderBingo();
+        });
+      });
+    }
+
+    // =========================================================================
+    // GAME 2: THẺ GHÉP CẶP SONG SINH (QUỸ ĐẠO)
+    // =========================================================================
+    const MATCH_TARGETS = [
+      { id: 'A1', title: 'Trường tác dụng', body: `Trọng trường đều, ${vec('g')} hướng thẳng đứng xuống dưới.`, match: 'Q' },
+      { id: 'A2', title: 'Lực tác dụng', body: `Trọng lực ${vec('P')} = m${vec('g')} (không đổi, hướng xuống).`, match: 'U' },
+      { id: 'A3', title: 'Gia tốc chuyển động', body: 'a<sub>x</sub> = 0 ; a<sub>y</sub> = g (hằng số).', match: 'Y' },
+      { id: 'A4', title: 'PT tọa độ', body: 'x = v<sub>0</sub>t ; y = <span class="frac"><span class="num">1</span><span class="den">2</span></span>gt<sup>2</sup>', match: 'D' },
+      { id: 'A5', title: 'PT quỹ đạo', body: 'y = <span class="frac"><span class="num">g</span><span class="den">2v<sub>0</sub><sup>2</sup></span></span>x<sup>2</sup> (nhánh parabol).', match: 'A' },
+      { id: 'A6', title: 'Vận tốc theo Ox', body: 'v<sub>x</sub> = v<sub>0</sub> (chuyển động thẳng đều).', match: 'O' },
+    ];
+    const MATCH_CARDS = [
+      { code: 'Y', title: 'Gia tốc điện tích', body: 'a<sub>x</sub> = 0 ; a<sub>y</sub> = <span class="frac"><span class="num">qE</span><span class="den">m</span></span> = <span class="frac"><span class="num">qU</span><span class="den">md</span></span>' },
+      { code: 'X', title: 'Cường độ điện trường', body: 'Độ lớn điện trường giữa hai bản phẳng: E = U &middot; d', trap: 'Sai công thức! Cường độ điện trường đều phải là E = U / d.' },
+      { code: 'Q', title: 'Trường tác dụng', body: `Điện trường đều giữa 2 bản phẳng, ${vec('E')} từ (+) sang (&minus;).` },
+      { code: 'K', title: 'Chiều lệch electron', body: 'Electron (q &lt; 0) bay vào điện trường đều bị lệch về bản âm (&minus;).', trap: 'Sai chiều lệch! Electron tích điện âm bị hút về bản dương (+).' },
+      { code: 'A', title: 'PT quỹ đạo', body: 'y = <span class="frac"><span class="num">qU</span><span class="den">2mdv<sub>0</sub><sup>2</sup></span></span>x<sup>2</sup> (parabol về bản âm).' },
+      { code: 'U', title: 'Lực tác dụng (q &gt; 0)', body: `Lực điện ${vec('F')} = q${vec('E')} (không đổi, cùng chiều ${vec('E')}).` },
+      { code: 'M', title: 'Vận tốc theo Ox', body: 'Thành phần vận tốc v<sub>x</sub> tăng dần đều theo thời gian t.', trap: 'Sai! Theo phương Ox không có lực điện nên vₓ = v₀ không đổi.' },
+      { code: 'D', title: 'PT tọa độ', body: 'x = v<sub>0</sub>t ; y = <span class="frac"><span class="num">1</span><span class="den">2</span></span><span class="frac"><span class="num">qU</span><span class="den">md</span></span>t<sup>2</sup>' },
+      { code: 'S', title: 'Dạng quỹ đạo', body: 'Quỹ đạo của mọi điện tích trong điện trường đều luôn là đường tròn.', trap: 'Sai! Quỹ đạo là đường thẳng hoặc nhánh parabol, không phải đường tròn.' },
+      { code: 'O', title: 'Vận tốc theo Ox', body: `v<sub>x</sub> = v<sub>0</sub> (không đổi vì ${vec('F')} &perp; ${vec('v')}<sub>0</sub>).` },
+    ];
+
+    let matchPaired = {}; // targetId -> cardCode
+    let matchTrapsCleared = new Set();
+    let matchSelectedCard = null;
+
+    function initMatch() {
+      matchPaired = {};
+      matchTrapsCleared = new Set();
+      matchSelectedCard = null;
+      renderMatch();
+    }
+
+    function attemptMatchDrop(targetId, cardCode, targetEl) {
+      if (matchPaired[targetId]) return;
+      const target = MATCH_TARGETS.find(t => t.id === targetId);
+      const card = MATCH_CARDS.find(c => c.code === cardCode);
+      if (!target || !card) return;
+
+      const rect = targetEl.getBoundingClientRect();
+      if (target.match === cardCode) {
+        matchPaired[targetId] = cardCode;
+        matchSelectedCard = null;
+        SoundFX.correct();
+        spawnFloatText(`🔗 KHỚP CẶP ${targetId}–${cardCode}!`, rect.left + rect.width / 2, rect.top + 10, '#0284c7');
+        renderMatch(targetId);
+
+        if (Object.keys(matchPaired).length === 6) {
+          showVictory('MỞ KHÓA THÀNH CÔNG!', 'Bạn đã ghép đúng toàn bộ 6 cặp song sinh giữa Ném ngang và Điện trường đều!', 'QUỸ ĐẠO (Q U Y D A O)');
+        }
+      } else {
+        SoundFX.wrong();
+        targetEl.classList.add('anim-shake');
+        setTimeout(() => targetEl.classList.remove('anim-shake'), 420);
+        if (card.trap) {
+          showToast(`🕳️ Thẻ [${card.code}] là THẺ BẪY! Hãy kéo nó vào Hố đen để tiêu diệt!`, 'error');
+        } else {
+          showToast(`❌ Thẻ [${card.code}] chưa tương đồng với ${targetId} (${target.title}). Thử ghép thẻ khác!`, 'error');
+        }
+      }
+    }
+
+    function attemptTrapDrop(cardCode, binEl) {
+      const card = MATCH_CARDS.find(c => c.code === cardCode);
+      if (!card || matchTrapsCleared.has(cardCode)) return;
+      const rect = binEl.getBoundingClientRect();
+      if (card.trap) {
+        matchTrapsCleared.add(cardCode);
+        matchSelectedCard = null;
+        SoundFX.correct();
+        spawnFloatText(`💥 DIỆT BẪY [${cardCode}]!`, rect.left + rect.width / 2, rect.top + 10, '#f43f5e');
+        showToast(`✅ Chuẩn! Đã loại thẻ bẫy [${cardCode}]: ${card.trap}`, 'success');
+        renderMatch();
+      } else {
+        SoundFX.wrong();
+        binEl.classList.add('anim-shake');
+        setTimeout(() => binEl.classList.remove('anim-shake'), 420);
+        showToast(`⚠️ Đừng ném thẻ [${cardCode}]! Đây là thẻ ĐÚNG cần ghép vào A1–A6 đấy!`, 'error');
+      }
+    }
+
+    function renderMatch(justPairedId = null) {
+      // Secret slots
+      document.getElementById('match-secret-slots').innerHTML = MATCH_TARGETS.map(t => {
+        const c = matchPaired[t.id];
+        return `<div class="w-8 h-9 rounded-lg border-2 border-slate-900 flex flex-col items-center justify-center font-black ${c ? 'bg-amber-300 text-slate-900 anim-pop' : 'bg-slate-100 text-slate-400'}">
+          <span class="text-sm leading-none">${c || '?'}</span>
+          <span class="text-[8px] font-bold leading-none mt-0.5">${t.id}</span>
+        </div>`;
+      }).join('');
+
+      // Targets
+      const targetsEl = document.getElementById('match-targets');
+      targetsEl.innerHTML = MATCH_TARGETS.map(t => {
+        const pairedCode = matchPaired[t.id];
+        const pairedCard = pairedCode ? MATCH_CARDS.find(c => c.code === pairedCode) : null;
+        return `
+          <div data-target="${t.id}" class="match-target comic-card rounded-xl p-2.5 grid grid-cols-1 sm:grid-cols-2 gap-2.5 items-stretch ${pairedCard ? 'bg-emerald-50 border-emerald-700' : 'bg-white'} ${justPairedId === t.id ? 'anim-pop' : ''}">
+            <!-- Left fixed A1-A6 -->
+            <div class="bg-sky-50 border border-sky-200 rounded-lg p-2.5">
+              <div class="flex items-center gap-1.5 mb-1">
+                <span class="bg-blue-700 text-white font-black text-xs px-2 py-0.5 rounded">${t.id}</span>
+                <span class="text-xs font-black text-blue-900">${t.title}</span>
+              </div>
+              <div class="text-xs text-slate-800 leading-relaxed">${t.body}</div>
+            </div>
+            <!-- Right drop slot -->
+            <div class="rounded-lg p-2.5 flex flex-col justify-center cursor-pointer ${pairedCard ? 'bg-amber-100 border-2 border-amber-500' : 'bg-slate-50 border-2 border-dashed border-slate-400 hover:bg-amber-50/60'}">
+              ${pairedCard
+                ? `<div>
+                     <div class="flex items-center justify-between mb-1">
+                       <span class="bg-orange-600 text-white font-black text-xs px-2 py-0.5 rounded">${pairedCard.code}</span>
+                       <span class="text-[11px] font-black text-emerald-700">✓ Song sinh</span>
+                     </div>
+                     <div class="text-xs text-slate-900 font-medium leading-relaxed">${pairedCard.body}</div>
+                   </div>`
+                : `<div class="text-center text-xs font-bold text-slate-400">Thả thẻ Điện trường đều<br>tương ứng vào đây</div>`
+              }
+            </div>
+          </div>
+        `;
+      }).join('');
+
+      // Deck
+      const used = new Set([...Object.values(matchPaired), ...matchTrapsCleared]);
+      const deckEl = document.getElementById('match-deck');
+      deckEl.innerHTML = MATCH_CARDS.filter(c => !used.has(c.code)).map(c => {
+        const sel = matchSelectedCard === c.code;
+        return `
+          <div draggable="true" data-card="${c.code}" class="match-card comic-btn bg-white hover:bg-orange-50 rounded-xl p-2.5 cursor-grab active:cursor-grabbing ${sel ? 'chip-selected bg-amber-100' : ''}">
+            <div class="flex items-center gap-1.5 mb-1">
+              <span class="w-6 h-6 rounded-md bg-orange-500 border border-slate-900 text-white font-black text-xs flex items-center justify-center shrink-0">${c.code}</span>
+              <span class="text-xs font-black text-orange-900 leading-tight">${c.title}</span>
+            </div>
+            <div class="text-xs text-slate-800 leading-snug">${c.body}</div>
+          </div>
+        `;
+      }).join('') || `<div class="col-span-full text-center py-6 text-sm font-black text-emerald-700 bg-emerald-50 border-2 border-emerald-400 rounded-xl">🎉 Đã phân loại sạch toàn bộ 10 thẻ!</div>`;
+
+      // Trap bin UI
+      document.getElementById('trap-bin-count').textContent = String(matchTrapsCleared.size);
+      document.getElementById('match-traps-badge').textContent = `Bẫy đã loại: ${matchTrapsCleared.size}/4`;
+      document.getElementById('trap-bin-list').innerHTML = [...matchTrapsCleared].map(k =>
+        `<span class="bg-rose-500 text-white text-xs font-black px-2 py-0.5 rounded border border-white/50">✕ ${k}</span>`
+      ).join('');
+
+      const pairedCount = Object.keys(matchPaired).length;
+      document.getElementById('badge-match').textContent = `${pairedCount}/6`;
+
+      // Bind listeners
+      targetsEl.querySelectorAll('.match-target').forEach(el => {
+        const tid = el.dataset.target;
+        el.addEventListener('dragover', e => { if (!matchPaired[tid]) { e.preventDefault(); el.classList.add('drop-over'); } });
+        el.addEventListener('dragleave', () => el.classList.remove('drop-over'));
+        el.addEventListener('drop', e => {
+          e.preventDefault(); el.classList.remove('drop-over');
+          const code = e.dataTransfer.getData('text/plain');
+          if (code) attemptMatchDrop(tid, code, el);
+        });
+        el.addEventListener('click', () => {
+          if (matchSelectedCard && !matchPaired[tid]) attemptMatchDrop(tid, matchSelectedCard, el);
+        });
+      });
+
+      deckEl.querySelectorAll('.match-card').forEach(el => {
+        const code = el.dataset.card;
+        el.addEventListener('dragstart', e => {
+          e.dataTransfer.setData('text/plain', code);
+          matchSelectedCard = code;
+        });
+        el.addEventListener('click', () => {
+          SoundFX.click();
+          matchSelectedCard = (matchSelectedCard === code) ? null : code;
+          renderMatch();
+        });
+      });
+    }
+
+    // Bind trap bin once
+    const trapBinEl = document.getElementById('trap-bin');
+    trapBinEl.addEventListener('dragover', e => { e.preventDefault(); trapBinEl.classList.add('drop-over'); });
+    trapBinEl.addEventListener('dragleave', () => trapBinEl.classList.remove('drop-over'));
+    trapBinEl.addEventListener('drop', e => {
+      e.preventDefault(); trapBinEl.classList.remove('drop-over');
+      const code = e.dataTransfer.getData('text/plain');
+      if (code) attemptTrapDrop(code, trapBinEl);
+    });
+    trapBinEl.addEventListener('click', () => {
+      if (matchSelectedCard) attemptTrapDrop(matchSelectedCard, trapBinEl);
+    });
+
+    // =========================================================================
+    // GAME 3: GIẢI MÃ MÊ CUNG × ĐIỆN TRƯỜNG ĐỀU (ELECTRON)
+    // =========================================================================
+    const MAZE_CLUES = [
+      { id: 1, text: 'Bộ phận trong dao động kí phát ra chùm tia electron hướng tới màn.', cell: '0,4', letter: 'T', name: 'Súng điện tử' },
+      { id: 2, text: 'Hai cặp bản phẳng tạo điện trường đều làm lệch tia electron theo 2 phương.', cell: '1,3', letter: 'E', name: 'Bản lái tia x, y' },
+      { id: 3, text: 'Bộ phận của dao động kí phát ra vết sáng khi tia electron đập vào.', cell: '1,2', letter: 'N', name: 'Màn huỳnh quang' },
+      { id: 4, text: 'Vùng điện trường sát mặt đất, hướng từ trên xuống, độ lớn 100–200 V/m.', cell: '2,1', letter: 'L', name: 'Điện trường Trái Đất' },
+      { id: 5, text: 'Sợi bông, khói xe tập trung gần mặt đất, thường mang điện tích dương.', cell: '2,3', letter: 'O', name: 'Bụi mịn tích điện (+)' },
+      { id: 6, text: 'Loại hạt do máy lọc không khí tạo ra để diệt khuẩn và trung hòa bụi mịn.', cell: '3,3', letter: 'C', name: 'Ion âm OH⁻' },
+      { id: 7, text: 'Dạng quỹ đạo của tia điện tử và chùm ion âm bay vuông góc đường sức.', cell: '4,4', letter: 'R', name: 'Quỹ đạo parabol' },
+      { id: 8, text: 'Chiều lực điện của Trái Đất tác dụng lên chùm ion âm OH⁻ (q < 0).', cell: '4,2', letter: 'E', name: 'Hướng lên trên' },
+    ];
+
+    // 6x6 Maze Grid Data (Exact replica of BÀI 18. PHT TIẾT 2 tt.png)
+    const MAZE_DATA = [
+      // Row 0
+      [
+        { type: 'trap', letter: 'M', icon: '🧲', label: 'Từ trường' },
+        { type: 'empty' },
+        { type: 'trap', letter: 'A', icon: '➡️', label: 'Đường thẳng' },
+        { type: 'empty' },
+        { type: 'safe', letter: 'T', icon: '🔫', label: 'Súng điện tử', clueId: 1 },
+        { type: 'start', label: 'BẮT ĐẦU' },
+      ],
+      // Row 1
+      [
+        { type: 'trap', letter: 'K', icon: '⬇️', label: 'Hướng xuống' },
+        { type: 'empty' },
+        { type: 'safe', letter: 'N', icon: '📺', label: 'Màn huỳnh quang', clueId: 3 },
+        { type: 'safe', letter: 'E', icon: '🎛️', label: 'Bản lái x,y', clueId: 2 },
+        { type: 'trap', letter: 'P', icon: '⚪', label: 'Bụi trung hòa' },
+        { type: 'empty' },
+      ],
+      // Row 2
+      [
+        { type: 'empty' },
+        { type: 'safe', letter: 'L', icon: '🌍', label: 'ĐT Trái Đất', clueId: 4 },
+        { type: 'empty' },
+        { type: 'safe', letter: 'O', icon: '✨', label: 'Bụi mịn (+)', clueId: 5 },
+        { type: 'trap', letter: 'S', icon: '🧲', label: 'Từ trường' },
+        { type: 'trap', letter: 'B', icon: '➡️', label: 'Đường thẳng' },
+      ],
+      // Row 3
+      [
+        { type: 'trap', letter: 'D', icon: '⚪', label: 'Bụi trung hòa' },
+        { type: 'trap', letter: 'I', icon: '⬇️', label: 'Hướng xuống' },
+        { type: 'trap', letter: 'H', icon: '➡️', label: 'Đường thẳng' },
+        { type: 'safe', letter: 'C', icon: '💧', label: 'Ion âm OH⁻', clueId: 6 },
+        { type: 'empty' },
+        { type: 'empty' },
+      ],
+      // Row 4
+      [
+        { type: 'trap', letter: 'G', icon: '🧲', label: 'Từ trường' },
+        { type: 'trap', letter: 'V', icon: '⚪', label: 'Bụi trung hòa' },
+        { type: 'safe', letter: 'E', icon: '⬆️', label: 'Hướng lên', clueId: 8 },
+        { type: 'empty' },
+        { type: 'safe', letter: 'R', icon: '📈', label: 'Parabol', clueId: 7 },
+        { type: 'trap', letter: 'X', icon: '⬇️', label: 'Hướng xuống' },
+      ],
+      // Row 5
+      [
+        { type: 'goal', label: 'ĐÍCH' },
+        { type: 'empty' },
+        { type: 'empty' },
+        { type: 'trap', letter: 'U', icon: '➡️', label: 'Đường thẳng' },
+        { type: 'empty' },
+        { type: 'trap', letter: 'Q', icon: '🧲', label: 'Từ trường' },
+      ],
+    ];
+
+    // Red walls matching the printed worksheet
+    const V_WALLS = new Set(['0,2', '1,4', '2,0', '3,1', '4,1', '5,2']); // right edge of (r,c)
+    const H_WALLS = new Set(['0,1', '0,5', '1,0', '1,2', '1,3', '2,2', '3,3', '4,0', '4,1']); // bottom edge of (r,c)
+
+    function hasWallBetween(r1, c1, r2, c2) {
+      if (Math.abs(r1 - r2) + Math.abs(c1 - c2) !== 1) return true;
+      if (r1 === r2) {
+        const leftC = Math.min(c1, c2);
+        return V_WALLS.has(`${r1},${leftC}`);
+      } else {
+        const topR = Math.min(r1, r2);
+        return H_WALLS.has(`${topR},${c1}`);
+      }
+    }
+
+    let mazePos = { r: 0, c: 5 };
+    let mazeHistory = [{ r: 0, c: 5 }];
+    let mazeVisited = new Set(['0,5']);
+    let mazeCollected = []; // [{ key, letter, clueId }]
+    let mazeWordPick = []; // array of indices into mazeCollected
+    let mazeReachedGoal = false;
+
+    function initMaze() {
+      mazePos = { r: 0, c: 5 };
+      mazeHistory = [{ r: 0, c: 5 }];
+      mazeVisited = new Set(['0,5']);
+      mazeCollected = [];
+      mazeWordPick = [];
+      mazeReachedGoal = false;
+      renderMaze();
+    }
+
+    function moveHeroTo(nr, nc) {
+      if (nr < 0 || nr > 5 || nc < 0 || nc > 5) return;
+      if (hasWallBetween(mazePos.r, mazePos.c, nr, nc)) {
+        SoundFX.wrong();
+        showToast('🧱 Bức tường đỏ chắn lối! Không thể đi xuyên tường!', 'error');
+        return;
+      }
+      const cell = MAZE_DATA[nr][nc];
+      const cellEl = document.querySelector(`[data-maze="${nr},${nc}"]`);
+
+      if (cell.type === 'trap') {
+        SoundFX.wrong();
+        if (cellEl) {
+          cellEl.classList.add('anim-shake');
+          setTimeout(() => cellEl.classList.remove('anim-shake'), 420);
+        }
+        showToast(`⚡ BẪY [${cell.letter} — ${cell.label}]! Đây không phải gợi ý đúng, lùi lại chọn đường khác nhé!`, 'error');
+        return;
+      }
+
+      mazePos = { r: nr, c: nc };
+      mazeHistory.push({ r: nr, c: nc });
+      const key = `${nr},${nc}`;
+      mazeVisited.add(key);
+
+      if (cell.type === 'safe') {
+        const already = mazeCollected.some(it => it.key === key);
+        if (!already) {
+          mazeCollected.push({ key, letter: cell.letter, clueId: cell.clueId });
+          SoundFX.correct();
+          if (cellEl) {
+            const rect = cellEl.getBoundingClientRect();
+            spawnFloatText(`+${cell.letter} ✨`, rect.left + rect.width / 2, rect.top + 8, '#0284c7');
+          }
+          showToast(`✅ Tuyệt vời! Thu được chữ [${cell.letter}] — ${cell.label} (Gợi ý ${cell.clueId})!`, 'success');
+        } else {
+          SoundFX.step();
+        }
+      } else if (cell.type === 'goal') {
+        mazeReachedGoal = true;
+        if (mazeCollected.length === 8) {
+          SoundFX.fanfare();
+          fireConfetti(false);
+          showToast('🏁 Đã tới ĐÍCH với đủ 8 chữ cái! Hãy bấm các chữ cái bên dưới để ghép từ khóa bí mật!', 'success');
+        } else {
+          SoundFX.step();
+          showToast(`🏁 Bạn đã tới ĐÍCH nhưng mới thu ${mazeCollected.length}/8 chữ cái! Hãy quay lại thu đủ nhé.`, 'dark');
+        }
+      } else {
+        SoundFX.step();
+      }
+      renderMaze();
+    }
+
+    function renderMaze() {
+      const grid = document.getElementById('maze-grid');
+      let html = '';
+      for (let r = 0; r < 6; r++) {
+        for (let c = 0; c < 6; c++) {
+          const cell = MAZE_DATA[r][c];
+          const key = `${r},${c}`;
+          const isHero = (mazePos.r === r && mazePos.c === c);
+          const isVisited = mazeVisited.has(key);
+          const isCollected = mazeCollected.some(it => it.key === key);
+          const canStep = !isHero && !hasWallBetween(mazePos.r, mazePos.c, r, c);
+
+          const wallClasses = [
+            V_WALLS.has(key) ? 'wall-r' : '',
+            H_WALLS.has(key) ? 'wall-b' : '',
+            (c > 0 && V_WALLS.has(`${r},${c - 1}`)) ? 'wall-l' : '',
+            (r > 0 && H_WALLS.has(`${r - 1},${c}`)) ? 'wall-t' : '',
+          ].join(' ');
+
+          let bg = 'bg-white';
+          if (cell.type === 'start') bg = 'bg-amber-200';
+          else if (cell.type === 'goal') bg = 'bg-emerald-200';
+          else if (isCollected) bg = 'bg-emerald-100';
+          else if (isVisited) bg = 'bg-sky-100';
+
+          let inner = '';
+          if (cell.type === 'start') {
+            inner = `<div class="text-[10px] font-black text-orange-800 leading-tight text-center">BẮT<br>ĐẦU</div>`;
+          } else if (cell.type === 'goal') {
+            inner = `<div class="text-xs font-black text-emerald-900">🏁<br>ĐÍCH</div>`;
+          } else if (cell.type === 'empty') {
+            inner = `<span class="w-2.5 h-2.5 rounded-full ${isVisited ? 'bg-cyan-500' : 'bg-slate-300'} inline-block"></span>`;
+          } else {
+            inner = `
+              <span class="absolute top-0.5 left-0.5 text-[9px] font-black px-1 rounded ${isCollected ? 'bg-emerald-600 text-white' : 'bg-amber-300 text-slate-900'} border border-slate-900 leading-tight">${cell.letter}</span>
+              <span class="text-lg sm:text-xl leading-none mt-1">${cell.icon}</span>
+              <span class="text-[8px] sm:text-[9px] font-bold text-slate-700 leading-tight text-center px-0.5 truncate max-w-full">${cell.label}</span>
+            `;
+          }
+
+          if (isHero) {
+            inner += `
+              <div class="hero-bob absolute inset-0 flex items-center justify-center bg-cyan-500/20 pointer-events-none">
+                <div class="w-9 h-9 sm:w-10 sm:h-10 rounded-full bg-gradient-to-br from-cyan-400 to-blue-600 border-2 border-slate-900 shadow-md flex items-center justify-center text-white font-black text-[11px]">OH⁻</div>
+              </div>
+            `;
+          }
+
+          html += `
+            <div data-maze="${r},${c}" class="relative border border-dashed border-slate-300 flex flex-col items-center justify-center p-0.5 select-none transition-colors ${bg} ${wallClasses} ${canStep ? 'reachable-cell hover:bg-amber-100' : ''}">
+              ${inner}
+            </div>
+          `;
+        }
+      }
+      grid.innerHTML = html;
+
+      grid.querySelectorAll('[data-maze]').forEach(el => {
+        const [r, c] = el.dataset.maze.split(',').map(Number);
+        el.addEventListener('click', () => {
+          if (Math.abs(mazePos.r - r) + Math.abs(mazePos.c - c) === 1) {
+            moveHeroTo(r, c);
+          }
+        });
+      });
+
+      // Clues list
+      const doneClues = new Set(mazeCollected.map(it => it.clueId));
+      document.getElementById('maze-clues-list').innerHTML = MAZE_CLUES.map(cl => {
+        const ok = doneClues.has(cl.id);
+        return `
+          <div class="rounded-xl border-2 px-2.5 py-2 text-xs transition-all ${ok ? 'bg-emerald-50 border-emerald-500' : 'bg-slate-50 border-slate-300'}">
+            <div class="flex items-start gap-2">
+              <span class="w-5 h-5 rounded-full font-black text-[11px] flex items-center justify-center shrink-0 mt-0.5 ${ok ? 'bg-emerald-600 text-white' : 'bg-rose-600 text-white'}">${ok ? '✓' : cl.id}</span>
+              <div class="flex-1">
+                <div class="font-semibold text-slate-800 leading-snug">${cl.text}</div>
+                ${ok ? `<div class="mt-1 font-black text-emerald-700">→ ${cl.name} <span class="bg-slate-900 text-amber-300 px-1.5 py-0.5 rounded ml-1">${cl.letter}</span></div>` : ''}
+              </div>
+            </div>
+          </div>
+        `;
+      }).join('');
+
+      document.getElementById('maze-progress-text').textContent = `${mazeCollected.length} / 8`;
+      document.getElementById('maze-clues-done').textContent = `${mazeCollected.length}/8 đã giải`;
+      document.getElementById('badge-maze').textContent = `${mazeCollected.length}/8`;
+
+      // Collected letters & Word builder
+      const colRow = document.getElementById('maze-collected-row');
+      const autoBtn = document.getElementById('btn-maze-auto-solve-word');
+      if (mazeCollected.length === 8) autoBtn.classList.remove('hidden');
+      else autoBtn.classList.add('hidden');
+
+      if (mazeCollected.length === 0) {
+        colRow.innerHTML = `<span class="text-xs italic text-slate-500">Di chuyển Siêu anh hùng qua các ô an toàn để thu thập 8 chữ cái...</span>`;
+      } else {
+        colRow.innerHTML = mazeCollected.map((it, idx) => {
+          const picked = mazeWordPick.includes(idx);
+          return `<button type="button" data-pick-idx="${idx}" class="comic-btn w-9 h-9 rounded-lg font-black text-sm ${picked ? 'bg-slate-300 text-slate-500 opacity-50' : 'bg-white text-slate-900 hover:bg-amber-200'}">${it.letter}</button>`;
+        }).join('');
+        colRow.querySelectorAll('[data-pick-idx]').forEach(btn => {
+          btn.addEventListener('click', () => {
+            const idx = Number(btn.dataset.pickIdx);
+            if (mazeWordPick.includes(idx)) return;
+            SoundFX.click();
+            mazeWordPick.push(idx);
+            checkMazeWord();
+            renderMaze();
+          });
+        });
+      }
+
+      const slotsEl = document.getElementById('maze-word-slots');
+      slotsEl.innerHTML = Array.from({ length: 8 }, (_, i) => {
+        const pickedIdx = mazeWordPick[i];
+        const ch = (pickedIdx !== undefined && mazeCollected[pickedIdx]) ? mazeCollected[pickedIdx].letter : '';
+        return `<button type="button" data-slot-i="${i}" class="w-8 h-9 rounded-lg border-2 border-slate-900 font-black text-sm flex items-center justify-center ${ch ? 'bg-blue-700 text-amber-300 hover:bg-rose-600' : 'bg-white text-slate-300'}" title="${ch ? 'Bấm để bỏ chữ này ra' : ''}">${ch || '·'}</button>`;
+      }).join('');
+
+      slotsEl.querySelectorAll('[data-slot-i]').forEach(btn => {
+        btn.addEventListener('click', () => {
+          const si = Number(btn.dataset.slotI);
+          if (si < mazeWordPick.length) {
+            SoundFX.click();
+            mazeWordPick.splice(si, 1);
+            renderMaze();
+          }
+        });
+      });
+    }
+
+    function checkMazeWord() {
+      if (mazeWordPick.length !== 8) return;
+      const formed = mazeWordPick.map(i => mazeCollected[i].letter).join('');
+      if (formed === 'ELECTRON') {
+        showVictory('GIẢI MÃ MÊ CUNG THÀNH CÔNG!', 'Siêu anh hùng Ion âm OH⁻ đã thu đủ 8 chữ cái và giải mã chính xác từ khóa bí mật!', 'E L E C T R O N');
+      } else {
+        SoundFX.wrong();
+        showToast(`❌ "${formed}" chưa đúng từ khóa 8 chữ cái! Bấm vào ô chữ để xếp lại nhé.`, 'error');
+      }
+    }
+
+    document.getElementById('btn-maze-auto-solve-word').addEventListener('click', () => {
+      if (mazeCollected.length < 8) return;
+      const target = 'ELECTRON'.split('');
+      const used = new Set();
+      const order = [];
+      for (const ch of target) {
+        const idx = mazeCollected.findIndex((it, i) => it.letter === ch && !used.has(i));
+        if (idx !== -1) { used.add(idx); order.push(idx); }
+      }
+      mazeWordPick = order;
+      renderMaze();
+      checkMazeWord();
+    });
+
+    document.getElementById('btn-maze-undo').addEventListener('click', () => {
+      if (mazeHistory.length <= 1) return;
+      SoundFX.click();
+      mazeHistory.pop();
+      mazePos = { ...mazeHistory[mazeHistory.length - 1] };
+      renderMaze();
+    });
+
+    document.querySelectorAll('.dpad-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const d = btn.dataset.dir;
+        if (d === 'up') moveHeroTo(mazePos.r - 1, mazePos.c);
+        if (d === 'down') moveHeroTo(mazePos.r + 1, mazePos.c);
+        if (d === 'left') moveHeroTo(mazePos.r, mazePos.c - 1);
+        if (d === 'right') moveHeroTo(mazePos.r, mazePos.c + 1);
+      });
+    });
+
+    window.addEventListener('keydown', e => {
+      if (activeTab !== 'maze') return;
+      if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.key)) e.preventDefault();
+      if (e.key === 'ArrowUp' || e.key === 'w' || e.key === 'W') moveHeroTo(mazePos.r - 1, mazePos.c);
+      else if (e.key === 'ArrowDown' || e.key === 's' || e.key === 'S') moveHeroTo(mazePos.r + 1, mazePos.c);
+      else if (e.key === 'ArrowLeft' || e.key === 'a' || e.key === 'A') moveHeroTo(mazePos.r, mazePos.c - 1);
+      else if (e.key === 'ArrowRight' || e.key === 'd' || e.key === 'D') moveHeroTo(mazePos.r, mazePos.c + 1);
+    });
+
+    // Initialize all 3 games on load
+    window.addEventListener('DOMContentLoaded', () => {
+      initBingo();
+      initMatch();
+      initMaze();
+    });
+  </script>
+</body>
+</html>
